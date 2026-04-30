@@ -89,7 +89,7 @@ const TABS = [
         { label: 'exp',     insert: 'exp(',     tip: 'Exponencial eˣ' },
       ],
       [
-        { label: 'log',   insert: 'log(',    tip: 'Logaritmo natural (ln)' },
+        { label: 'ln',    insert: 'log(',    tip: 'Logaritmo natural (ln)' },
         { label: 'log2',  insert: 'log2(',   tip: 'Logaritmo base 2' },
         { label: 'log10', insert: 'log10(',  tip: 'Logaritmo base 10' },
         { label: 'logb',  insert: 'log(',    tip: 'log(x, base)' },
