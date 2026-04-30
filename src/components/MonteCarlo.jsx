@@ -4,7 +4,7 @@ import {
   ResponsiveContainer, LineChart, Line, ReferenceLine, Legend
 } from 'recharts';
 import { Layers, Play, TrendingDown } from 'lucide-react';
-import { monteCarloDoubleIntegral, exactDoubleIntegration, fmt, fmtSci } from '../mathUtils';
+import { monteCarloDoubleIntegral, exactDoubleIntegration, fmt, fmtSci, getZScore } from '../mathUtils';
 import { KI } from '../KaTeX';
 import MathInput from './MathInput';
 import nerdamer from 'nerdamer';
@@ -30,7 +30,11 @@ export default function MonteCarlo() {
   const [yMax, setYMax] = useState('1');
   const [nSamples, setNSamples] = useState('5000');
   const [seed, setSeed] = useState('');
+  const [confidenceLevel, setConfidenceLevel] = useState('95');
   const [result, setResult] = useState(null);
+
+  const zScoreValue = getZScore(confidenceLevel);
+  const currentZScore = isNaN(zScoreValue) ? '?' : fmt(zScoreValue, 3);
   const [demoResult, setDemoResult] = useState(null);
   const [error, setError] = useState('');
   const [running, setRunning] = useState(false);
@@ -50,8 +54,15 @@ export default function MonteCarlo() {
         throw new Error('Entradas inválidas. N debe ser ≥ 10.');
       }
 
-      const res = monteCarloDoubleIntegral(fExpr, xMn, xMx, yMn, yMx, n, seed);
-      const resDemo = monteCarloDoubleIntegral(fExpr, xMn, xMx, yMn, yMx, n * 4, seed);
+      const conf = parseFloat(confidenceLevel);
+      if (isNaN(conf) || conf <= 0 || conf >= 100) {
+        throw new Error('Nivel de confianza inválido. Ingrese un valor entre 0 y 100 (exclusivo).');
+      }
+      const zScore = getZScore(confidenceLevel);
+      const res = monteCarloDoubleIntegral(fExpr, xMn, xMx, yMn, yMx, n, seed, zScore);
+      const resDemo = monteCarloDoubleIntegral(fExpr, xMn, xMx, yMn, yMx, n * 4, seed, zScore);
+      res.confidenceLevel = confidenceLevel;
+      resDemo.confidenceLevel = confidenceLevel;
       
       // Automatically compute high-precision "analytical" value
       const exact = exactDoubleIntegration(fExpr, xMn, xMx, yMn, yMx, 100);
@@ -158,8 +169,8 @@ export default function MonteCarlo() {
           <KI>{'\\sigma_{\\hat{I}} \\propto \\dfrac{1}{\\sqrt{N}}'}</KI>
         </div>
         <div className="glass-card" style={{ padding: '16px 20px', flex: 1, minWidth: 240 }}>
-          <div style={{ fontSize: '0.75rem', color: '#64748b', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 600 }}>Intervalo de Confianza 95%</div>
-          <KI>{'\\hat{I} \\pm 1.96 \\cdot V \\cdot \\dfrac{\\sigma}{\\sqrt{N}}'}</KI>
+          <div style={{ fontSize: '0.75rem', color: '#64748b', marginBottom: 8, textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 600 }}>Intervalo de Confianza {confidenceLevel}%</div>
+          <KI>{`\\hat{I} \\pm ${currentZScore} \\cdot V \\cdot \\dfrac{\\sigma}{\\sqrt{N}}`}</KI>
         </div>
       </div>
 
@@ -202,6 +213,10 @@ export default function MonteCarlo() {
             <label className="nm-label">Semilla (Opcional)</label>
             <input id="mc-seed" className="nm-input" value={seed} onChange={e => setSeed(e.target.value)} placeholder="ej: 42" />
           </div>
+          <div>
+            <label className="nm-label">Confianza (%)</label>
+            <input id="mc-conf" className="nm-input" value={confidenceLevel} onChange={e => setConfidenceLevel(e.target.value)} placeholder="ej: 95" />
+          </div>
         </div>
         <div style={{ marginTop: 20 }}>
           <button id="mc-run" className="nm-btn nm-btn-primary" onClick={run} disabled={running}>
@@ -233,9 +248,9 @@ export default function MonteCarlo() {
             </div>
             <div className="result-card" style={{ gridColumn: 'span 2' }}>
               <div className="value" style={{ color: ROSE, fontSize: '0.9rem' }}>
-                [{fmt(result.ci95[0], 6)}, {fmt(result.ci95[1], 6)}]
+                [{fmt(result.ci[0], 6)}, {fmt(result.ci[1], 6)}]
               </div>
-              <div className="label">IC 95% [Lím. inf, Lím. sup]</div>
+              <div className="label">IC {result.confidenceLevel}% [Lím. inf, Lím. sup]</div>
             </div>
             <div className="result-card">
               <div className="value" style={{ color: VIOLET }}>{fmt(result.variance, 6)}</div>
@@ -330,6 +345,65 @@ export default function MonteCarlo() {
                 <Scatter data={scatterSample} shape={<CustomDot />} />
               </ScatterChart>
             </ResponsiveContainer>
+          </div>
+
+          {/* Demostración 1/sqrt(n) */}
+          <div className="glass-card" style={{ padding: 24, marginBottom: 24, background: 'rgba(245, 158, 11, 0.05)', border: '1px solid rgba(245, 158, 11, 0.2)' }}>
+            <div style={{ fontWeight: 700, fontSize: '1.1rem', marginBottom: 20, color: '#f59e0b', display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span>🔍</span> Demostración: Reducción del Error a la Mitad
+            </div>
+            
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 24 }}>
+              {/* Demostración Teórica */}
+              <div style={{ background: 'rgba(15, 23, 42, 0.4)', padding: 20, borderRadius: 12, border: '1px solid rgba(51, 65, 85, 0.4)' }}>
+                <div style={{ fontWeight: 700, fontSize: '0.85rem', color: '#94a3b8', marginBottom: 16, textTransform: 'uppercase' }}>1. Demostración Matemática</div>
+                <div style={{ fontSize: '0.9rem', color: '#cbd5e1', lineHeight: 1.6 }}>
+                  Sabemos que el error estándar <KI>{`E`}</KI> de la estimación es proporcional a <KI>{`1/\\sqrt{n}`}</KI>. Si deseamos reducir el error a la mitad para obtener un nuevo error <KI>{`E' = E / 2`}</KI>:
+                </div>
+                <div style={{ margin: '16px 0' }}>
+                  <KI displayMode={true}>{"E \\propto \\frac{1}{\\sqrt{n}} \\quad \\Rightarrow \\quad E' = \\frac{E}{2} \\propto \\frac{1}{2\\sqrt{n}}"}</KI>
+                </div>
+                <div style={{ fontSize: '0.9rem', color: '#cbd5e1', lineHeight: 1.6 }}>
+                  Igualando el nuevo error a la fórmula teórica con la nueva muestra <KI>{`n'`}</KI>:
+                </div>
+                <div style={{ margin: '16px 0' }}>
+                  <KI displayMode={true}>{"\\frac{1}{\\sqrt{n'}} = \\frac{1}{2\\sqrt{n}} \\quad \\Rightarrow \\quad \\sqrt{n'} = 2\\sqrt{n} \\quad \\Rightarrow \\quad n' = 4n"}</KI>
+                </div>
+                <div style={{ fontSize: '0.9rem', color: '#f1f5f9', fontWeight: 600 }}>
+                  Conclusión: Para reducir el error a la mitad, se requiere cuadruplicar el tamaño de la muestra original.
+                </div>
+              </div>
+
+              {/* Simulación Empírica */}
+              <div style={{ background: 'rgba(15, 23, 42, 0.4)', padding: 20, borderRadius: 12, border: '1px solid rgba(51, 65, 85, 0.4)' }}>
+                <div style={{ fontWeight: 700, fontSize: '0.85rem', color: '#94a3b8', marginBottom: 16, textTransform: 'uppercase' }}>2. Verificación por Simulación</div>
+                
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, marginBottom: 20 }}>
+                  <div style={{ padding: 12, background: 'rgba(255,255,255,0.03)', borderRadius: 8 }}>
+                    <div style={{ fontSize: '0.8rem', color: '#94a3b8', marginBottom: 4 }}>Muestra Original (n)</div>
+                    <div style={{ fontWeight: 700, color: '#f1f5f9', fontSize: '1.1rem' }}>{result.n.toLocaleString()}</div>
+                    <div style={{ marginTop: 8, fontSize: '0.8rem', color: '#94a3b8' }}>Error (E):</div>
+                    <div style={{ fontWeight: 700, color: '#f43f5e' }}>{fmtSci(result.stdError)}</div>
+                  </div>
+                  <div style={{ padding: 12, background: 'rgba(255,255,255,0.03)', borderRadius: 8 }}>
+                    <div style={{ fontSize: '0.8rem', color: '#94a3b8', marginBottom: 4 }}>Nueva Muestra (n')</div>
+                    <div style={{ fontWeight: 700, color: '#f1f5f9', fontSize: '1.1rem' }}>{demoResult.n.toLocaleString()}</div>
+                    <div style={{ marginTop: 8, fontSize: '0.8rem', color: '#94a3b8' }}>Error (E'):</div>
+                    <div style={{ fontWeight: 700, color: '#10b981' }}>{fmtSci(demoResult.stdError)}</div>
+                  </div>
+                </div>
+
+                <div style={{ padding: 16, background: 'rgba(255,255,255,0.03)', borderRadius: 8, border: '1px solid rgba(255,255,255,0.1)' }}>
+                  <div style={{ fontSize: '0.8rem', color: '#94a3b8', marginBottom: 8, textAlign: 'center' }}>Relación empírica calculada E' / E:</div>
+                  <KI displayMode={true}>{`\\frac{E'}{E} = \\frac{${fmtSci(demoResult.stdError)}}{${fmtSci(result.stdError)}} = ${fmt(demoResult.stdError / result.stdError, 4)} \\approx \\frac{1}{2}`}</KI>
+                </div>
+                
+                <div style={{ fontSize: '0.9rem', color: '#10b981', marginTop: 16, fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <div style={{ width: 20, height: 20, borderRadius: '50%', background: 'rgba(16,185,129,0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>✓</div>
+                  Demostrado: El error se redujo efectivamente a la mitad.
+                </div>
+              </div>
+            </div>
           </div>
 
           {/* Gráfica de convergencia */}

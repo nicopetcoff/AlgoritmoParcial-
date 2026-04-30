@@ -162,7 +162,30 @@ export default function NumericalIntegration() {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 16 }}>
           <div style={{ gridColumn: '1/-1' }}>
             <label className="nm-label">Función f(x)</label>
-            <MathInput id="ni-function" value={fExpr} onChange={setFExpr} placeholder="ej: x^2 * sin(x)" />
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, alignItems: 'start' }}>
+              <MathInput id="ni-function" value={fExpr} onChange={setFExpr} placeholder="ej: (x^2 - 1)/(x + 2)" />
+              <div style={{ 
+                background: 'rgba(15, 23, 42, 0.4)', 
+                border: '1px solid rgba(51, 65, 85, 0.4)', 
+                borderRadius: 8, 
+                padding: '12px 16px',
+                minHeight: '44px',
+                display: 'flex',
+                alignItems: 'center',
+                overflowX: 'auto'
+              }}>
+                {(() => {
+                  try {
+                    // Solo renderizamos si no está vacío y es parseable
+                    if (!fExpr.trim()) return <span style={{color: '#64748b', fontSize: '0.85rem'}}>Vista previa...</span>;
+                    const tex = nerdamer(fExpr).toTeX();
+                    return <KI>{`f(x) = ${tex}`}</KI>;
+                  } catch (e) {
+                    return <span style={{color: '#ef4444', fontSize: '0.85rem'}}>Expresión incompleta...</span>;
+                  }
+                })()}
+              </div>
+            </div>
           </div>
           <div>
             <label className="nm-label">Límite inferior a</label>

@@ -123,7 +123,7 @@ export default function DifferentialEquations() {
         exact: hasExact ? rk.exact : null,
       }));
 
-      setResult({ eulerSteps, rk4Steps, chartData, hasExact, analyticalSteps });
+      setResult({ eulerSteps, rk4Steps, chartData, hasExact, analyticalSteps, h: hn });
     } catch (e) {
       setError(e.message);
     }
@@ -367,7 +367,36 @@ export default function DifferentialEquations() {
           </div>
 
           {activeTab === 'plot' && (
-            <div className="glass-card" style={{ padding: 20, overflowX: 'auto' }}>
+            <>
+              <div className="glass-card" style={{ padding: 20, marginBottom: 20, border: '1px solid rgba(6, 182, 212, 0.3)' }}>
+                <div style={{ fontWeight: 700, fontSize: '1rem', marginBottom: 16, color: '#f1f5f9' }}>
+                  Demostración: Primera y Segunda Iteración (Runge-Kutta 4)
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                  {result.rk4Steps.slice(0, 2).map((step, i) => {
+                    const next = result.rk4Steps[i + 1];
+                    if (!next) return null;
+                    return (
+                      <div key={i} style={{ background: 'rgba(255,255,255,0.03)', padding: 16, borderRadius: 8 }}>
+                        <div style={{ fontSize: '0.85rem', color: '#94a3b8', marginBottom: 8, fontWeight: 600 }}>Iteración n = {i}</div>
+                        <KI displayMode={true}>{`x_{${i}} = ${fmt(step.x, 6)} \\quad \\text{;} \\quad y_{${i}} = ${fmt(step.y, 6)}`}</KI>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 12, margin: '16px 0' }}>
+                          <div style={{ padding: 8, background: 'rgba(6, 182, 212, 0.05)', borderRadius: 6 }}><KI displayMode={true}>{`k_1 = f(x_{${i}}, y_{${i}}) = ${fmt(step.k1, 6)}`}</KI></div>
+                          <div style={{ padding: 8, background: 'rgba(6, 182, 212, 0.05)', borderRadius: 6 }}><KI displayMode={true}>{`k_2 = f(x_{${i}} + \\frac{h}{2}, y_{${i}} + \\frac{h}{2}k_1) = ${fmt(step.k2, 6)}`}</KI></div>
+                          <div style={{ padding: 8, background: 'rgba(6, 182, 212, 0.05)', borderRadius: 6 }}><KI displayMode={true}>{`k_3 = f(x_{${i}} + \\frac{h}{2}, y_{${i}} + \\frac{h}{2}k_2) = ${fmt(step.k3, 6)}`}</KI></div>
+                          <div style={{ padding: 8, background: 'rgba(6, 182, 212, 0.05)', borderRadius: 6 }}><KI displayMode={true}>{`k_4 = f(x_{${i}} + h, y_{${i}} + h k_3) = ${fmt(step.k4, 6)}`}</KI></div>
+                        </div>
+                        <KI displayMode={true}>{`y_{${i+1}} = y_{${i}} + \\frac{h}{6}(k_1 + 2k_2 + 2k_3 + k_4)`}</KI>
+                        <div style={{ marginTop: 8 }}>
+                          <KI displayMode={true}>{`y_{${i+1}} = ${fmt(step.y, 6)} + \\frac{${fmt(result.h, 6)}}{6}(${fmt(step.k1, 6)} + 2(${fmt(step.k2, 6)}) + 2(${fmt(step.k3, 6)}) + ${fmt(step.k4, 6)}) = \\mathbf{${fmt(next.y, 6)}}`}</KI>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div className="glass-card" style={{ padding: 20, overflowX: 'auto' }}>
               <div style={{ fontWeight: 700, fontSize: '0.9375rem', marginBottom: 14, color: '#f1f5f9' }}>
                 Runge-Kutta 4 — Tabla completa k₁, k₂, k₃, k₄
               </div>
@@ -402,10 +431,37 @@ export default function DifferentialEquations() {
                 </tbody>
               </table>
             </div>
+            </>
           )}
 
           {activeTab === 'euler' && (
-            <div className="glass-card" style={{ padding: 20, overflowX: 'auto' }}>
+            <>
+              <div className="glass-card" style={{ padding: 20, marginBottom: 20, border: '1px solid rgba(244, 63, 94, 0.3)' }}>
+                <div style={{ fontWeight: 700, fontSize: '1rem', marginBottom: 16, color: '#f1f5f9' }}>
+                  Demostración: Primera y Segunda Iteración (Euler)
+                </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                  {result.eulerSteps.slice(0, 2).map((step, i) => {
+                    const next = result.eulerSteps[i + 1];
+                    if (!next) return null;
+                    return (
+                      <div key={i} style={{ background: 'rgba(255,255,255,0.03)', padding: 16, borderRadius: 8 }}>
+                        <div style={{ fontSize: '0.85rem', color: '#94a3b8', marginBottom: 8, fontWeight: 600 }}>Iteración n = {i}</div>
+                        <KI displayMode={true}>{`x_{${i}} = ${fmt(step.x, 6)} \\quad \\text{;} \\quad y_{${i}} = ${fmt(step.y, 6)}`}</KI>
+                        <div style={{ margin: '12px 0' }}>
+                          <KI displayMode={true}>{`f(x_{${i}}, y_{${i}}) = ${fmt(step.fy, 6)}`}</KI>
+                        </div>
+                        <KI displayMode={true}>{`y_{${i+1}} = y_{${i}} + h \\cdot f(x_{${i}}, y_{${i}})`}</KI>
+                        <div style={{ marginTop: 8 }}>
+                          <KI displayMode={true}>{`y_{${i+1}} = ${fmt(step.y, 6)} + (${fmt(result.h, 6)}) \\cdot (${fmt(step.fy, 6)}) = \\mathbf{${fmt(next.y, 6)}}`}</KI>
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+
+              <div className="glass-card" style={{ padding: 20, overflowX: 'auto' }}>
               <div style={{ fontWeight: 700, fontSize: '0.9375rem', marginBottom: 14, color: '#f1f5f9' }}>
                 Método de Euler — Tabla paso a paso
               </div>
@@ -441,6 +497,7 @@ export default function DifferentialEquations() {
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </>
       )}

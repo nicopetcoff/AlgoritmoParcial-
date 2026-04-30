@@ -1,4 +1,5 @@
 import * as math from 'mathjs';
+import nerdamer from 'nerdamer';
 
 /**
  * Safely evaluate a math expression string at a given x (and optionally y).
@@ -190,7 +191,7 @@ export function generatePlotData(fExpr, a, b, n = 300) {
  * Returns a function that evaluates at any x.
  */
 export function lagrangeInterpolate(nodes) {
-  return (xi) => {
+  const polyFn = (xi) => {
     let result = 0;
     const n = nodes.length;
     for (let i = 0; i < n; i++) {
@@ -204,6 +205,72 @@ export function lagrangeInterpolate(nodes) {
     }
     return result;
   };
+
+  try {
+    const n = nodes.length;
+    let terms = [];
+    let stepByStep = [];
+    
+    for (let i = 0; i < n; i++) {
+      const xi = nodes[i].x;
+      const yi = nodes[i].y;
+      
+      let numStr = [];
+      let denVal = 1;
+      
+      for (let j = 0; j < n; j++) {
+        if (i !== j) {
+          numStr.push(`(x - (${nodes[j].x}))`);
+          denVal *= (xi - nodes[j].x);
+        }
+      }
+      
+      let LiTex = '1';
+      let termTex = `${yi}`;
+      
+      if (numStr.length > 0) {
+        const numRaw = numStr.join(' * ');
+        const numTex = math.parse(numRaw).toTex({ parenthesis: 'auto' });
+        LiTex = `L_{${i}}(x) = \\frac{${numTex}}{${denVal}}`;
+        termTex = `${yi} \\cdot \\left( \\frac{${numTex}}{${denVal}} \\right)`;
+        if (yi !== 0) {
+          terms.push(`( (${yi}) / (${denVal}) ) * ${numRaw}`);
+        }
+      } else {
+        LiTex = `L_{${i}}(x) = 1`;
+        if (yi !== 0) {
+          terms.push(`(${yi})`);
+        }
+      }
+      
+      stepByStep.push({ i, xi, yi, LiTex, termTex });
+    }
+    
+    const rawExpr = terms.length > 0 ? terms.join(' + ') : '0';
+    const expanded = nerdamer(rawExpr).expand().toString();
+    const expandedTex = math.parse(expanded).toTex({ parenthesis: 'auto' });
+    
+    let polyDerivativeExpr = '';
+    let polyDerivativeTex = '';
+    try {
+      const derivedNode = math.simplify(math.derivative(math.parse(expanded), 'x'));
+      polyDerivativeExpr = derivedNode.toString();
+      polyDerivativeTex = derivedNode.toTex({ parenthesis: 'auto' });
+    } catch (err) {
+      // Fallback
+    }
+    
+    polyFn.rawExpr = rawExpr;
+    polyFn.expandedExpr = expanded;
+    polyFn.expandedTex = expandedTex;
+    polyFn.stepByStep = stepByStep;
+    polyFn.polyDerivativeExpr = polyDerivativeExpr;
+    polyFn.polyDerivativeTex = polyDerivativeTex;
+  } catch (e) {
+    // Fallback if polynomial construction fails
+  }
+
+  return polyFn;
 }
 
 /**
@@ -221,8 +288,10 @@ export function centralFiniteDiff(nodes, x, h = null) {
     h = gaps.reduce((a, b) => a + b, 0) / gaps.length;
   }
 
-  const forward = (poly(x + h) - poly(x - h)) / (2 * h);
-  return { derivative: forward, h, poly };
+  const pPlus = poly(x + h);
+  const pMinus = poly(x - h);
+  const forward = (pPlus - pMinus) / (2 * h);
+  return { derivative: forward, h, poly, pPlus, pMinus, xPlus: x + h, xMinus: x - h };
 }
 
 /**
@@ -290,9 +359,31 @@ export function truncationErrors(fExpr, a, b, n, xi) {
 }
 
 /**
+ * Calculates the Z-score for a given confidence level (in percentage, e.g., 95).
+ */
+export function getZScore(confidenceLevel) {
+  const c = parseFloat(confidenceLevel);
+  if (isNaN(c) || c <= 0 || c >= 100) return NaN;
+  
+  const p = 1 - (1 - c / 100) / 2;
+  const t = Math.sqrt(-2.0 * Math.log(1.0 - p));
+  
+  const c0 = 2.515517;
+  const c1 = 0.802853;
+  const c2 = 0.010328;
+  const d1 = 1.432788;
+  const d2 = 0.189269;
+  const d3 = 0.001308;
+  
+  const num = c0 + c1 * t + c2 * t * t;
+  const den = 1.0 + d1 * t + d2 * t * t + d3 * t * t * t;
+  return t - num / den;
+}
+
+/**
  * Monte Carlo double integral estimation.
  */
-export function monteCarloDoubleIntegral(fExpr, xMin, xMax, yMin, yMax, nSamples, seed = null) {
+export function monteCarloDoubleIntegral(fExpr, xMin, xMax, yMin, yMax, nSamples, seed = null, zScore = 1.96) {
   const vol = (xMax - xMin) * (yMax - yMin);
   const values = [];
 
@@ -323,7 +414,7 @@ export function monteCarloDoubleIntegral(fExpr, xMin, xMax, yMin, yMax, nSamples
   const variance = vol * vol * sampleVariance; // Variance of the integral I = V * g
   const stdDev = Math.sqrt(variance);
   const stdError = stdDev / Math.sqrt(n);
-  const ci95 = [estimate - 1.96 * stdError, estimate + 1.96 * stdError];
+  const ci = [estimate - zScore * stdError, estimate + zScore * stdError];
 
   // Convergence: sample at increasing n
   const convergence = [];
@@ -335,7 +426,7 @@ export function monteCarloDoubleIntegral(fExpr, xMin, xMax, yMin, yMax, nSamples
   }
   convergence.push({ n, estimate });
 
-  return { estimate, mean, variance, stdDev, stdError, ci95, points: values, n, vol, convergence };
+  return { estimate, mean, variance, stdDev, stdError, ci, points: values, n, vol, convergence, zScore };
 }
 
 /**
@@ -420,3 +511,119 @@ export function fmtSci(n) {
   if (!isFinite(n)) return '—';
   return Number(n).toExponential(4);
 }
+
+/**
+ * Calculates Lagrange interpolation error (local and global bound).
+ */
+export function interpolationErrorAnalysis(fExpr, nodes, evalX, xi, a, b) {
+  let n = nodes.length - 1; // degree of polynomial
+  let currentExprStr = fExpr;
+  let derivativeNode;
+  
+  try {
+    let expr = math.parse(fExpr);
+    for (let i = 0; i <= n; i++) {
+      expr = math.derivative(expr, 'x');
+    }
+    derivativeNode = math.simplify(expr);
+  } catch (e) {
+    throw new Error('No se pudo calcular la derivada analítica de orden ' + (n + 1) + '. Verificá la función f(x).');
+  }
+
+  const dExpr = derivativeNode.toString();
+  const dTex = derivativeNode.toTex();
+  
+  // Local error
+  const f_n_plus_1_xi = evalFn(dExpr, xi);
+  let W_evalX = 1;
+  for (let i = 0; i <= n; i++) {
+    W_evalX *= (evalX - nodes[i].x);
+  }
+  
+  // n+1 factorial
+  let fact = 1;
+  for (let i = 1; i <= n + 1; i++) fact *= i;
+
+  const localError = (f_n_plus_1_xi / fact) * W_evalX;
+
+  // Global bound (sample to find max on [a, b])
+  let maxDerivative = 0;
+  let maxW = 0;
+  const nSamples = 1000;
+  const step = (b - a) / nSamples;
+  for (let i = 0; i <= nSamples; i++) {
+    const x = a + i * step;
+    
+    // sample derivative
+    const dVal = Math.abs(evalFn(dExpr, x));
+    if (isFinite(dVal) && dVal > maxDerivative) maxDerivative = dVal;
+    
+    // sample W(x)
+    let wVal = 1;
+    for (let j = 0; j <= n; j++) {
+      wVal *= (x - nodes[j].x);
+    }
+    const absW = Math.abs(wVal);
+    if (isFinite(absW) && absW > maxW) maxW = absW;
+  }
+  
+  const globalBound = (maxDerivative / fact) * maxW;
+
+  return {
+    n,
+    dExpr,
+    dTex,
+    f_n_plus_1_xi,
+    W_evalX,
+    fact,
+    localError,
+    maxDerivative,
+    maxW,
+    globalBound
+  };
+}
+
+/**
+ * Calculates Central Finite Difference error (local and global bound).
+ */
+export function finiteDiffErrorAnalysis(fExpr, h, xi, a, b) {
+  let derivativeNode;
+  try {
+    let expr = math.parse(fExpr);
+    expr = math.derivative(expr, 'x'); // 1st
+    expr = math.derivative(expr, 'x'); // 2nd
+    expr = math.derivative(expr, 'x'); // 3rd
+    derivativeNode = math.simplify(expr);
+  } catch (e) {
+    throw new Error('No se pudo calcular la derivada analítica de orden 3. Verificá la función f(x).');
+  }
+
+  const dExpr = derivativeNode.toString();
+  const dTex = derivativeNode.toTex();
+
+  // Local error
+  const f_3_xi = evalFn(dExpr, xi);
+  const localError = -((h ** 2) / 6) * f_3_xi;
+
+  // Global bound
+  let maxDerivative = 0;
+  const nSamples = 1000;
+  const step = (b - a) / nSamples;
+  for (let i = 0; i <= nSamples; i++) {
+    const x = a + i * step;
+    const dVal = Math.abs(evalFn(dExpr, x));
+    if (isFinite(dVal) && dVal > maxDerivative) maxDerivative = dVal;
+  }
+
+  const globalBound = ((h ** 2) / 6) * maxDerivative;
+
+  return {
+    dExpr,
+    dTex,
+    f_3_xi,
+    localError,
+    maxDerivative,
+    globalBound
+  };
+}
+

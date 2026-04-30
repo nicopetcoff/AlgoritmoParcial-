@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { Activity, GitMerge, BarChart2, Layers, Zap, BookOpen, ChevronRight, SearchCode } from 'lucide-react';
+import { Activity, GitMerge, BarChart2, Layers, Zap, BookOpen, ChevronRight, SearchCode, TrendingUp } from 'lucide-react';
 import RootFinding from './components/RootFinding';
 import Interpolation from './components/Interpolation';
 import NumericalIntegration from './components/NumericalIntegration';
 import MonteCarlo from './components/MonteCarlo';
 import DifferentialEquations from './components/DifferentialEquations';
 import Bolzano from './components/Bolzano';
+import Derivatives from './components/Derivatives';
 import './index.css';
 
 const modules = [
@@ -62,6 +63,15 @@ const modules = [
     color: '#8b5cf6',
     glow: 'rgba(139,92,246,0.3)',
     component: Bolzano,
+  },
+  {
+    id: 'derivatives',
+    label: 'Derivadas',
+    sublabel: 'Cálculo Simbólico',
+    icon: TrendingUp,
+    color: '#ec4899',
+    glow: 'rgba(236,72,153,0.3)',
+    component: Derivatives,
   },
 ];
 

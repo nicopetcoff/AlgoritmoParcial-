@@ -3,8 +3,9 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, ReferenceLine,
 } from 'recharts';
 import { Activity, Plus, Trash2, Play, HelpCircle, CheckCircle2 } from 'lucide-react';
-import { lagrangeInterpolate, centralFiniteDiff, fmt } from '../mathUtils';
-import { KI } from '../KaTeX';
+import { lagrangeInterpolate, centralFiniteDiff, fmt, interpolationErrorAnalysis, finiteDiffErrorAnalysis, fmtSci, evalFn } from '../mathUtils';
+import { KI, KB } from '../KaTeX';
+import MathInput from './MathInput';
 
 const ACCENT = '#06b6d4';
 const VIOLET = '#8b5cf6';
@@ -23,6 +24,8 @@ export default function Interpolation() {
   const [evalX, setEvalX] = useState('2');
   const [diffX, setDiffX] = useState('2');
   const [diffH, setDiffH] = useState('');
+  const [fExpr, setFExpr] = useState(''); // Optional, for theoretical error
+  const [xi, setXi] = useState('1.5'); // Xi for local error
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const kMode = unknownIdx !== null;
@@ -65,10 +68,24 @@ export default function Interpolation() {
         // Basis values at kX
         kBasisInfo = knownNodes.map((node, i) => {
           let Li = 1;
+          let numStr = [];
+          let denStr = [];
           for (let j = 0; j < knownNodes.length; j++) {
-            if (j !== i) Li *= (kX - knownNodes[j].x) / (node.x - knownNodes[j].x);
+            if (j !== i) {
+              Li *= (kX - knownNodes[j].x) / (node.x - knownNodes[j].x);
+              numStr.push(`(${fmt(kX, 4)} - ${fmt(knownNodes[j].x, 4)})`);
+              denStr.push(`(${fmt(node.x, 4)} - ${fmt(knownNodes[j].x, 4)})`);
+            }
           }
-          return { i, xi: node.x, yi: node.y, Li: +Li.toFixed(6), term: +(Li * node.y).toFixed(6) };
+          return {
+            i,
+            xi: node.x,
+            yi: node.y,
+            Li: +Li.toFixed(6),
+            term: +(Li * node.y).toFixed(6),
+            numTex: numStr.length > 0 ? numStr.join(' \\cdot ') : '1',
+            denTex: denStr.length > 0 ? denStr.join(' \\cdot ') : '1'
+          };
         });
       }
 
@@ -82,7 +99,8 @@ export default function Interpolation() {
       const diffXn = parseFloat(diffX);
       const hVal = diffH.trim() !== '' ? parseFloat(diffH) : null;
       const evalResult = fullPoly(evalXn);
-      const { derivative, h } = centralFiniteDiff(allNodes, diffXn, hVal);
+      const { derivative, h: hDiff, pPlus, pMinus, xPlus, xMinus } = centralFiniteDiff(allNodes, diffXn, hVal);
+      const h = hDiff;
 
       // Plot data
       const xMin = allNodes[0].x;
@@ -103,10 +121,32 @@ export default function Interpolation() {
         return { i, xi: node.x, yi: node.y, Li: +Li.toFixed(6), term: +(Li * node.y).toFixed(6) };
       });
 
+      // Error Analysis (Optional)
+      let lagrangeError = null;
+      let diffError = null;
+
+      if (fExpr.trim() !== '') {
+        try {
+          const xin = parseFloat(xi);
+          if (!isFinite(xin)) throw new Error("El valor de ξ debe ser un número válido.");
+
+          lagrangeError = interpolationErrorAnalysis(fExpr, allNodes, evalXn, xin, xMin, xMax);
+          diffError = finiteDiffErrorAnalysis(fExpr, hVal !== null ? hVal : h, xin, xMin, xMax);
+        } catch (err) {
+          lagrangeError = { error: err.message };
+        }
+      }
+
+      const exactPolyDerivative = fullPoly.polyDerivativeExpr
+        ? evalFn(fullPoly.polyDerivativeExpr, diffXn)
+        : null;
+
       setResult({
         knownNodes, allNodes, poly: fullPoly,
         evalXn, evalResult, derivative, h, plotPoints, basisInfo, diffXn,
         kValue, kX, kBasisInfo,
+        lagrangeError, diffError, xin: parseFloat(xi),
+        pPlus, pMinus, xPlus, xMinus, exactPolyDerivative,
       });
     } catch (e) {
       setError(e.message);
@@ -215,52 +255,50 @@ export default function Interpolation() {
 
         <div className="nm-divider" />
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 16, marginBottom: 16 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: 16, marginBottom: 24 }}>
           <div>
             <label className="nm-label">Evaluar P(x) en x =</label>
             <input id="interp-evalx" className="nm-input" value={evalX} onChange={e => setEvalX(e.target.value)} placeholder="valor de x" />
             <div style={{ fontSize: '0.72rem', color: '#475569', marginTop: 4 }}>
-              Punto donde calcular P(x) — opcional si solo buscás k
+              Punto donde calcular P(x) (opcional)
+            </div>
+          </div>
+
+          <div>
+            <label className="nm-label">Derivada f′ en x =</label>
+            <input id="interp-diffx" className="nm-input" value={diffX} onChange={e => setDiffX(e.target.value)} placeholder="valor de x" />
+            <div style={{ fontSize: '0.72rem', color: '#475569', marginTop: 4 }}>
+              Diferencia Finita Central
+            </div>
+          </div>
+
+          <div>
+            <label className="nm-label">Paso h (vacío = automático)</label>
+            <input id="interp-h" className="nm-input" value={diffH} onChange={e => setDiffH(e.target.value)} placeholder="auto" />
+            <div style={{ fontSize: '0.72rem', color: '#475569', marginTop: 4 }}>
+              Tamaño de paso para f'(x)
+            </div>
+          </div>
+
+          <div style={{ gridColumn: '1 / -1', marginTop: 8, padding: 16, background: 'rgba(99,102,241,0.05)', borderRadius: 10, border: '1px solid rgba(99,102,241,0.15)' }}>
+            <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#6366f1', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span>▸</span> Análisis de Error Teórico (Opcional)
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 16 }}>
+              <div>
+                <label className="nm-label" style={{ color: '#94a3b8' }}>Función f(x)</label>
+                <MathInput value={fExpr} onChange={setFExpr} placeholder="Ej: sin(x)" />
+                <div style={{ fontSize: '0.72rem', color: '#475569', marginTop: 4 }}>
+                  Necesaria para derivar y calcular el error teórico.
+                </div>
+              </div>
+              <div>
+                <label className="nm-label" style={{ color: '#94a3b8' }}>Valor de ξ (para error local)</label>
+                <input className="nm-input" value={xi} onChange={e => setXi(e.target.value)} placeholder="xi" />
+              </div>
             </div>
           </div>
         </div>
-
-        {/* Collapsible: derivative section */}
-        <details style={{ marginBottom: 16 }}>
-          <summary style={{
-            cursor: 'pointer', fontSize: '0.8rem', color: '#64748b',
-            fontWeight: 600, userSelect: 'none', listStyle: 'none',
-            display: 'flex', alignItems: 'center', gap: 6,
-          }}>
-            <span style={{
-              width: 18, height: 18, borderRadius: 4,
-              background: 'rgba(99,102,241,0.15)', color: '#6366f1',
-              display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-              fontSize: '0.7rem', fontWeight: 800,
-            }}>▸</span>
-            Opciones avanzadas — Diferenciación numérica (opcional)
-          </summary>
-          <div style={{
-            marginTop: 12, padding: 16, borderRadius: 10,
-            background: 'rgba(99,102,241,0.05)', border: '1px solid rgba(99,102,241,0.15)',
-          }}>
-            <div style={{ fontSize: '0.78rem', color: '#64748b', marginBottom: 12, lineHeight: 1.6 }}>
-              Usando el polinomio de Lagrange se puede aproximar la derivada en cualquier punto mediante
-              <strong style={{ color: '#94a3b8' }}> diferencia finita central</strong>: f′(x) ≈ [P(x+h) − P(x−h)] / 2h.
-              No es necesario para encontrar k.
-            </div>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: 12 }}>
-              <div>
-                <label className="nm-label">Derivada f′ en x =</label>
-                <input id="interp-diffx" className="nm-input" value={diffX} onChange={e => setDiffX(e.target.value)} placeholder="valor de x" />
-              </div>
-              <div>
-                <label className="nm-label">Paso h (vacío = automático)</label>
-                <input id="interp-h" className="nm-input" value={diffH} onChange={e => setDiffH(e.target.value)} placeholder="auto" />
-              </div>
-            </div>
-          </div>
-        </details>
 
 
         <button id="interp-compute" className="nm-btn nm-btn-primary" onClick={compute}>
@@ -292,10 +330,46 @@ export default function Interpolation() {
               {/* Step-by-step basis at kX */}
               <div style={{ marginBottom: 14 }}>
                 <div style={{ fontSize: '0.78rem', color: '#64748b', marginBottom: 10 }}>
-                  Se construye P<sub>{result.knownNodes.length - 1}</sub>(x) con los {result.knownNodes.length} nodos conocidos y se evalúa en x = {result.kX}:
+                  Se construye P_{result.knownNodes.length - 1}(x) con los {result.knownNodes.length} nodos conocidos y se evalúa en x = {result.kX}:
                 </div>
                 <KI>{`P_{${result.knownNodes.length - 1}}(${result.kX}) = \\sum_{i=0}^{${result.knownNodes.length - 1}} y_i \\cdot L_i(${result.kX})`}</KI>
               </div>
+
+              <details style={{ marginBottom: 16 }}>
+                <summary style={{
+                  cursor: 'pointer', fontSize: '0.85rem', color: '#94a3b8',
+                  fontWeight: 600, userSelect: 'none', listStyle: 'none',
+                  display: 'flex', alignItems: 'center', gap: 6,
+                }}>
+                  <span style={{
+                    width: 20, height: 20, borderRadius: 6,
+                    background: 'rgba(245,158,11,0.15)', color: '#f59e0b',
+                    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: '0.75rem', fontWeight: 800,
+                  }}>▸</span>
+                  Ver paso a paso del cálculo numérico de k
+                </summary>
+                
+                <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  {result.kBasisInfo.map(row => (
+                    <div key={row.i} style={{ background: 'rgba(15, 23, 42, 0.4)', padding: 14, borderRadius: 8, border: '1px solid rgba(51, 65, 85, 0.4)', overflowX: 'auto' }}>
+                      <div style={{ fontSize: '0.75rem', color: '#64748b', marginBottom: 6, textTransform: 'uppercase', fontWeight: 700 }}>
+                        Término i = {row.i}
+                      </div>
+                      <KI displayMode={true}>{`L_{${row.i}}(${result.kX}) = \\frac{${row.numTex}}{${row.denTex}} = ${fmt(row.Li, 6)}`}</KI>
+                      <div style={{ marginTop: 8 }}>
+                        <KI displayMode={true}>{`y_{${row.i}} \\cdot L_{${row.i}}(${result.kX}) = ${fmt(row.yi, 4)} \\cdot (${fmt(row.Li, 6)}) = ${fmt(row.term, 6)}`}</KI>
+                      </div>
+                    </div>
+                  ))}
+                  <div style={{ background: 'rgba(245,158,11,0.1)', padding: 14, borderRadius: 8, border: '1px solid rgba(245,158,11,0.2)', overflowX: 'auto' }}>
+                    <div style={{ fontSize: '0.75rem', color: '#f59e0b', marginBottom: 6, textTransform: 'uppercase', fontWeight: 700 }}>
+                      Suma Final
+                    </div>
+                    <KI displayMode={true}>{`k = \\sum y_i \\cdot L_i(${result.kX}) = ${fmt(result.kValue, 6)}`}</KI>
+                  </div>
+                </div>
+              </details>
 
               <div style={{ overflowX: 'auto', marginBottom: 16 }}>
                 <table className="nm-table">
@@ -311,14 +385,14 @@ export default function Interpolation() {
                       <tr key={row.i}>
                         <td>{row.i}</td>
                         <td>{fmt(row.xi, 4)}</td>
-                        <td style={{ color: ACCENT }}>{fmt(row.yi, 6)}</td>
+                        <td style={{ color: '#06b6d4' }}>{fmt(row.yi, 6)}</td>
                         <td style={{ color: '#06b6d4' }}>{fmt(row.Li, 6)}</td>
-                        <td style={{ color: VIOLET }}>{fmt(row.term, 6)}</td>
+                        <td style={{ color: '#8b5cf6' }}>{fmt(row.term, 6)}</td>
                       </tr>
                     ))}
                     <tr style={{ borderTop: '1px solid #334155' }}>
                       <td colSpan={4} style={{ textAlign: 'right', color: '#94a3b8', fontWeight: 600 }}>k = P({result.kX}) =</td>
-                      <td style={{ color: AMBER, fontWeight: 800, fontSize: '1.1rem' }}>{fmt(result.kValue, 6)}</td>
+                      <td style={{ color: '#f59e0b', fontWeight: 800, fontSize: '1.1rem' }}>{fmt(result.kValue, 6)}</td>
                     </tr>
                   </tbody>
                 </table>
@@ -361,6 +435,45 @@ export default function Interpolation() {
             </div>
           </div>
 
+          {/* Pasos de Diferencia Finita */}
+          {result.derivative !== undefined && isFinite(result.derivative) && (
+            <div className="glass-card" style={{ padding: 32, border: '1px solid rgba(139, 92, 246, 0.3)', background: '#111827' }}>
+              <div style={{ fontWeight: 400, fontSize: '1.25rem', marginBottom: 20, color: '#e2e8f0', borderBottom: '1px solid #334155', paddingBottom: 16 }}>
+                Parte b) — f'({result.diffXn}) por diferencias finitas centrales
+              </div>
+              
+              <div style={{ fontSize: '1.05rem', color: '#e2e8f0', marginBottom: 16 }}>
+                La fórmula de diferencia central es:
+              </div>
+              
+              <div style={{ marginBottom: 32 }}>
+                <KI displayMode={true}>{`f'(x) \\approx \\frac{f(x+h) - f(x-h)}{2h}`}</KI>
+              </div>
+
+              <div style={{ fontSize: '1.05rem', color: '#e2e8f0', marginBottom: 24, lineHeight: 1.6 }}>
+                Como <KI>{`x = ${result.diffXn}`}</KI> no es un nodo de la tabla, tomamos <KI>{`h = ${fmt(result.h, 4)}`}</KI> usando los nodos más cercanos <KI>{`x = ${fmt(result.xMinus, 4)}`}</KI> y <KI>{`x = ${fmt(result.xPlus, 4)}`}</KI>:
+              </div>
+
+              <div style={{ marginBottom: 40 }}>
+                <KI displayMode={true}>{`f'(${result.diffXn}) \\approx \\frac{p(${fmt(result.xPlus, 4)}) - p(${fmt(result.xMinus, 4)})}{2 \\times ${fmt(result.h, 4)}} = \\frac{${fmt(result.pPlus, 6)} - (${fmt(result.pMinus, 6)})}{${fmt(2 * result.h, 4)}} = \\fbox{${fmt(result.derivative, 6)}}`}</KI>
+              </div>
+
+              {result.exactPolyDerivative !== null && (
+                <>
+                  <div style={{ fontSize: '1.05rem', color: '#e2e8f0', marginBottom: 16 }}>
+                    Verificación con la derivada exacta:
+                  </div>
+                  <div style={{ marginBottom: 32 }}>
+                    <KI displayMode={true}>{`p'(x) = ${result.poly.polyDerivativeTex} \\quad \\Rightarrow \\quad p'(${result.diffXn}) \\approx ${fmt(result.exactPolyDerivative, 6)}`}</KI>
+                  </div>
+                  <div style={{ fontSize: '1.05rem', color: '#e2e8f0', lineHeight: 1.6 }}>
+                    El error de la aproximación es <KI>{`|${fmt(result.derivative, 6)} - ${fmt(result.exactPolyDerivative, 6)}| \\approx ${fmt(Math.abs(result.derivative - result.exactPolyDerivative), 6)}`}</KI>, lo cual es esperable para diferencias centrales de orden <KI>{`\\mathcal{O}(h^2)`}</KI> con <KI>{`h = ${fmt(result.h, 4)}`}</KI>.
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
           {/* Tabla de bases */}
           <div className="glass-card" style={{ padding: 20, overflowX: 'auto' }}>
             <div style={{ fontWeight: 700, fontSize: '0.9375rem', marginBottom: 14, color: '#f1f5f9' }}>
@@ -394,6 +507,122 @@ export default function Interpolation() {
             </table>
           </div>
 
+          {/* Análisis de Error */}
+          {result.lagrangeError && !result.lagrangeError.error && (
+            <div className="glass-card" style={{ padding: 24 }}>
+              <div style={{ fontWeight: 700, fontSize: '1rem', marginBottom: 16, color: '#f1f5f9' }}>
+                Análisis de Error Teórico en ξ = {result.xin}
+              </div>
+
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 24 }}>
+                {/* Error de Lagrange */}
+                <div style={{ background: 'rgba(15, 23, 42, 0.4)', borderRadius: 12, padding: 20, border: '1px solid rgba(51, 65, 85, 0.4)' }}>
+                  <div style={{ fontSize: '0.8rem', color: '#06b6d4', fontWeight: 700, marginBottom: 12, textTransform: 'uppercase' }}>Error del Polinomio de Lagrange</div>
+
+                  <KI>{`E_${result.lagrangeError.n}(x) = \\frac{f^{(${result.lagrangeError.n + 1})}(\\xi)}{(${result.lagrangeError.n + 1})!} \\prod_{i=0}^{${result.lagrangeError.n}} (x - x_i)`}</KI>
+
+                  <div style={{ marginTop: 12, marginBottom: 12, fontSize: '0.8rem', color: '#94a3b8' }}>
+                    Derivada de orden {result.lagrangeError.n + 1}: <br />
+                    <KI>{`f^{(${result.lagrangeError.n + 1})}(x) = ${result.lagrangeError.dTex}`}</KI>
+                  </div>
+
+                  <div style={{ display: 'grid', gap: 10 }}>
+                    <div className="result-card" style={{ padding: '10px 16px', border: '1px solid rgba(6, 182, 212, 0.3)' }}>
+                      <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Error Local en x = {result.evalXn}</div>
+                      <div style={{ fontWeight: 800, color: '#06b6d4', fontSize: '1.2rem' }}>{fmtSci(Math.abs(result.lagrangeError.localError))}</div>
+                    </div>
+
+                    <div className="result-card" style={{ padding: '10px 16px', border: '1px solid rgba(139, 92, 246, 0.3)' }}>
+                      <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Cota de Error Global en el intervalo</div>
+                      <div style={{ fontWeight: 800, color: '#8b5cf6', fontSize: '1.2rem' }}>≤ {fmtSci(result.lagrangeError.globalBound)}</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Error de Diferencia Finita */}
+                {result.diffError && (
+                  <div style={{ background: 'rgba(15, 23, 42, 0.4)', borderRadius: 12, padding: 20, border: '1px solid rgba(51, 65, 85, 0.4)' }}>
+                    <div style={{ fontSize: '0.8rem', color: '#10b981', fontWeight: 700, marginBottom: 12, textTransform: 'uppercase' }}>Error de Diferencia Finita Central</div>
+
+                    <KI>{`E_{diff} = -\\frac{h^2}{6} f'''(\\xi)`}</KI>
+
+                    <div style={{ marginTop: 12, marginBottom: 12, fontSize: '0.8rem', color: '#94a3b8' }}>
+                      Derivada tercera: <br />
+                      <KI>{`f'''(x) = ${result.diffError.dTex}`}</KI>
+                    </div>
+
+                    <div style={{ display: 'grid', gap: 10 }}>
+                      <div className="result-card" style={{ padding: '10px 16px', border: '1px solid rgba(16, 185, 129, 0.3)' }}>
+                        <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Error Local (h={fmt(result.h, 4)})</div>
+                        <div style={{ fontWeight: 800, color: '#10b981', fontSize: '1.2rem' }}>{fmtSci(Math.abs(result.diffError.localError))}</div>
+                      </div>
+
+                      <div className="result-card" style={{ padding: '10px 16px', border: '1px solid rgba(245, 158, 11, 0.3)' }}>
+                        <div style={{ fontSize: '0.75rem', color: '#64748b' }}>Cota de Error Global en el intervalo</div>
+                        <div style={{ fontWeight: 800, color: '#f59e0b', fontSize: '1.2rem' }}>≤ {fmtSci(result.diffError.globalBound)}</div>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+          {result.lagrangeError && result.lagrangeError.error && (
+            <div className="nm-alert nm-alert-warning" style={{ marginTop: 14 }}>
+              <strong>Aviso de Error:</strong> {result.lagrangeError.error}
+            </div>
+          )}
+
+          {/* Polinomio Resultante */}
+          {result.poly.expandedTex && (
+            <div className="glass-card" style={{ padding: 24, marginBottom: 24, border: '1px solid rgba(6, 182, 212, 0.3)', background: 'rgba(6, 182, 212, 0.05)' }}>
+              <div style={{ fontWeight: 700, fontSize: '1.05rem', marginBottom: 16, color: '#f1f5f9', display: 'flex', alignItems: 'center', gap: 10 }}>
+                <span style={{ color: '#06b6d4' }}>✨</span> Polinomio Interpolante de Lagrange
+              </div>
+
+              <details style={{ marginBottom: 16 }}>
+                <summary style={{
+                  cursor: 'pointer', fontSize: '0.85rem', color: '#94a3b8',
+                  fontWeight: 600, userSelect: 'none', listStyle: 'none',
+                  display: 'flex', alignItems: 'center', gap: 6,
+                }}>
+                  <span style={{
+                    width: 20, height: 20, borderRadius: 6,
+                    background: 'rgba(6,182,212,0.15)', color: '#06b6d4',
+                    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
+                    fontSize: '0.75rem', fontWeight: 800,
+                  }}>▸</span>
+                  Ver paso a paso de la obtención del polinomio
+                </summary>
+
+                <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 16 }}>
+                  {result.poly.stepByStep && result.poly.stepByStep.map(step => (
+                    <div key={step.i} style={{ background: 'rgba(15, 23, 42, 0.4)', padding: 16, borderRadius: 10, border: '1px solid rgba(51, 65, 85, 0.4)', overflowX: 'auto' }}>
+                      <div style={{ fontSize: '0.75rem', color: '#64748b', marginBottom: 8, textTransform: 'uppercase', fontWeight: 700, letterSpacing: '0.05em' }}>
+                        Término i = {step.i} (x = {step.xi}, y = {step.yi})
+                      </div>
+                      <KI displayMode={true}>{step.LiTex}</KI>
+                      <div style={{ marginTop: 8 }}>
+                        <KI displayMode={true}>{`y_{${step.i}} \\cdot L_{${step.i}}(x) = ${step.termTex}`}</KI>
+                      </div>
+                    </div>
+                  ))}
+                  <div style={{ background: 'rgba(15, 23, 42, 0.4)', padding: 16, borderRadius: 10, border: '1px solid rgba(51, 65, 85, 0.4)', overflowX: 'auto' }}>
+                    <div style={{ fontSize: '0.75rem', color: '#06b6d4', marginBottom: 8, textTransform: 'uppercase', fontWeight: 700, letterSpacing: '0.05em' }}>
+                      Suma y Simplificación
+                    </div>
+                    <KI displayMode={true}>{`P(x) = \\sum_{i=0}^{${result.poly.stepByStep?.length - 1}} y_i \\cdot L_i(x)`}</KI>
+                    <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: 12 }}>Al sumar y expandir todos los términos, se obtiene el polinomio simplificado.</div>
+                  </div>
+                </div>
+              </details>
+
+              <div style={{ background: 'rgba(15, 23, 42, 0.6)', padding: '20px', borderRadius: '12px', border: '1px solid #1e293b', overflowX: 'auto' }}>
+                <KI displayMode={true}>{`P(x) = ${result.poly.expandedTex}`}</KI>
+              </div>
+            </div>
+          )}
+
           {/* Gráfica */}
           <div className="glass-card" style={{ padding: 24 }}>
             <div style={{ fontWeight: 700, fontSize: '0.9375rem', marginBottom: 20, color: '#f1f5f9' }}>
@@ -413,7 +642,7 @@ export default function Interpolation() {
                 <Legend />
                 {result.kValue !== null && (
                   <ReferenceLine x={result.kX} stroke={AMBER} strokeDasharray="5 3" strokeWidth={1.5}
-                    label={{ value: `k=${fmt(result.kValue,3)}`, fill: AMBER, fontSize: 11 }} />
+                    label={{ value: `k=${fmt(result.kValue, 3)}`, fill: AMBER, fontSize: 11 }} />
                 )}
                 <Line
                   data={result.plotPoints}
@@ -431,7 +660,7 @@ export default function Interpolation() {
                     data={[{ x: result.kX, y: result.kValue }]}
                     type="monotone" dataKey="y" stroke={AMBER}
                     dot={{ fill: AMBER, r: 9, stroke: '#fff', strokeWidth: 2 }}
-                    strokeWidth={0} name={`Nodo k = ${fmt(result.kValue,4)}`}
+                    strokeWidth={0} name={`Nodo k = ${fmt(result.kValue, 4)}`}
                   />
                 )}
               </LineChart>
